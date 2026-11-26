@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mi cuenta · FUT Grafiplot</title>
+<style>
+body{font:17px system-ui;color:#211c20;background:#f5f3f4;margin:0;padding:24px}
+main{max-width:440px;margin:32px auto;background:white;padding:24px;border-radius:14px}
+label,input{display:block}input{box-sizing:border-box;width:100%;padding:10px;margin:6px 0 14px;font:inherit}
+button{padding:10px 14px;margin:4px;border:1px solid #b11631;border-radius:8px;background:white;color:#9b1128;font:inherit}
+button[type=submit],#use{background:#b11631;color:white}[hidden]{display:none!important}
+</style>
+<main>
+<h1>Mi cuenta Grafiplot</h1>
+<p id="status" role="status">Comprobando tu sesión…</p>
+<form id="login" hidden>
+<label>Correo electrónico<input name="email" type="email" autocomplete="email" required></label>
+<label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
+<button type="submit" value="login">Ingresar</button><button type="submit" value="register">Crear cuenta</button>
+</form>
+<p id="summary" hidden></p>
+<button id="use" hidden>Enviar mis datos al FUT</button>
+<button id="cancel">Cancelar</button>
+</main>
+<script type="module">
+import {USER_FIREBASE_CONFIG} from './assets/v1/config.js';
+import {storeRequest} from './assets/v1/store-client.js?v=choice2';
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+import {getAuth,setPersistence,browserLocalPersistence,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword} from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
+
+const futOrigin='https://vasquezpalparoy-star.github.io';
+const get=id=>document.getElementById(id);
+const status=get('status'), login=get('login'), use=get('use'), summary=get('summary');
+get('cancel').onclick=()=>window.close();
+if(window.opener){
+  start().catch(()=>{status.textContent='No se pudo abrir tu cuenta. Puedes completar el FUT a mano.';});
+}else{
+  status.textContent='Abre esta ventana desde el botón «Usar datos de mi cuenta» del FUT.';
+}
+
+async function start(){
+  const auth=getAuth(initializeApp(USER_FIREBASE_CONFIG,'grafiplot-checkout'));
+  auth.languageCode='es';
+  await setPersistence(auth,browserLocalPersistence);
+  await auth.authStateReady();
+  onAuthStateChanged(auth,async user=>{
+    login.hidden=!!user;
+    summary.hidden=use.hidden=true;
+    if(!user){status.textContent='Ingresa con tu cuenta Grafiplot o crea una cuenta.';return;}
+    status.textContent='Cargando los datos guardados…';
+    let profile;
+    try{
+      ({profile}=await storeRequest(user,'profile'));
+      profile ||= JSON.parse(localStorage.getItem('grafiplot.delivery.profile.v1.'+user.uid)||'null');
+    }catch{
+      status.textContent='El perfil no está disponible. Puedes usar tu correo y completar los demás campos en el FUT.';
+    }
+    if(auth.currentUser?.uid!==user.uid)return;
+    const data={nombre:profile?.recipient||user.displayName||'',telefono:profile?.phone||'',email:user.email||''};
+    if(status.textContent==='Cargando los datos guardados…')status.textContent='Confirma los datos que quieres llevar al FUT.';
+    summary.textContent=[data.nombre,data.telefono,data.email].filter(Boolean).join(' · ');
+    summary.hidden=use.hidden=false;
+    use.onclick=()=>{
+      if(auth.currentUser?.uid!==user.uid)return;
+      window.opener.postMessage({type:'grafiplot:fut-profile',data},futOrigin);
+      window.close();
+    };
+  });
+  login.onsubmit=async event=>{
+    event.preventDefault();
+    const buttons=[...login.querySelectorAll('button')];
+    buttons.forEach(button=>button.disabled=true);
+    try{
+      const method=event.submitter?.value==='register'?createUserWithEmailAndPassword:signInWithEmailAndPassword;
+      await method(auth,login.elements.email.value.trim(),login.elements.password.value);
+      login.elements.password.value='';
+    }catch(error){
+      status.textContent=({
+        'auth/email-already-in-use':'Ese correo ya tiene una cuenta. Pulsa Ingresar.',
+        'auth/weak-password':'Usa al menos seis caracteres.',
+        'auth/invalid-credential':'Revisa el correo y la contraseña.'
+      })[error.code]||'No se pudo acceder a la cuenta. Inténtalo de nuevo.';
+    }finally{buttons.forEach(button=>button.disabled=false);}
+  };
+}
+</script></html>
