@@ -16,7 +16,7 @@ button[type=submit],#use{background:#b11631;color:white}[hidden]{display:none!im
 <label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
 <button type="submit" value="login">Ingresar</button><button type="submit" value="register">Crear cuenta</button>
 </form>
-<p id="summary" hidden></p>
+<div id="summary" hidden></div>
 <button id="use" hidden>Enviar mis datos al FUT</button>
 <button id="cancel">Cancelar</button>
 </main>
@@ -26,17 +26,31 @@ import {storeRequest} from './assets/v1/store-api.js?v=delivery-live1';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
 import {getAuth,setPersistence,browserLocalPersistence,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword} from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
 
+const profileFields={nombre:['Nombres y apellidos',200],condicion:['Condición',100],dni:['DNI',30],telefono:['Teléfono',35],domicilio:['Domicilio',250],email:['Correo electrónico',254]};
+const endpoint='https://gyvztqpvgtinxoqhyfbw.supabase.co/functions/v1/grafiplot-fut-profile';
+async function futRequest(user,action,profile){
+  const response=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+await user.getIdToken(),'Content-Type':'application/json'},body:JSON.stringify({action,profile}),signal:AbortSignal.timeout(20000)});
+  const result=await response.json();
+  if(!response.ok)throw Error(result.error||'No se pudo acceder a tus datos.');
+  return result.profile;
+}
 const futOrigin='https://vasquezpalparoy-star.github.io';
 const get=id=>document.getElementById(id);
 const status=get('status'), login=get('login'), use=get('use'), summary=get('summary');
 get('cancel').onclick=()=>window.close();
 if(window.opener){
-  start().catch(()=>{status.textContent='No se pudo abrir tu cuenta. Puedes completar el FUT a mano.';});
+  const request=event=>{
+    if(event.origin!==futOrigin||event.source!==window.opener||event.data?.type!=='grafiplot:fut-context')return;
+    window.removeEventListener('message',request);
+    start(event.data).catch(()=>{status.textContent='No se pudo abrir tu cuenta. Puedes completar el FUT a mano.';});
+  };
+  window.addEventListener('message',request);
+  window.opener.postMessage({type:'grafiplot:fut-ready'},futOrigin);
 }else{
   status.textContent='Abre esta ventana desde el botón «Usar datos de mi cuenta» del FUT.';
 }
 
-async function start(){
+async function start(request){
   const auth=getAuth(initializeApp(USER_FIREBASE_CONFIG,'grafiplot-checkout'));
   auth.languageCode='es';
   await setPersistence(auth,browserLocalPersistence);
@@ -46,7 +60,8 @@ async function start(){
     summary.hidden=use.hidden=true;
     if(!user){status.textContent='Ingresa con tu cuenta Grafiplot o crea una cuenta.';return;}
     status.textContent='Cargando los datos guardados…';
-    let profile;
+    let profile, saved;
+    try{saved=await futRequest(user,'read');}catch{}
     try{
       ({profile}=await storeRequest(user,'profile'));
       profile ||= JSON.parse(localStorage.getItem('grafiplot.delivery.profile.v1.'+user.uid)||'null');
@@ -54,15 +69,46 @@ async function start(){
       status.textContent='El perfil no está disponible. Puedes usar tu correo y completar los demás campos en el FUT.';
     }
     if(auth.currentUser?.uid!==user.uid)return;
-    const data={nombre:profile?.recipient||user.displayName||'',telefono:profile?.phone||'',email:user.email||''};
-    if(status.textContent==='Cargando los datos guardados…')status.textContent='Confirma los datos que quieres llevar al FUT.';
-    summary.textContent=[data.nombre,data.telefono,data.email].filter(Boolean).join(' · ');
+    const data=saved||{nombre:profile?.recipient||user.displayName||'',telefono:profile?.phone||'',email:user.email||''};
+    summary.replaceChildren();
+    if(request.mode==='save'){
+      status.textContent='Revisa los datos que quieres recordar en tu cuenta. Se guardan solo estos campos de texto.';
+      const inputs={};
+      for(const [key,[title,max]] of Object.entries(profileFields)){
+        const label=document.createElement('label');
+        label.textContent=title;
+        const input=document.createElement('input');
+        input.maxLength=max;
+        input.value=String(request.profile?.[key]||data[key]||'').slice(0,max);
+        if(key==='email')input.type='email';
+        if(key==='dni')input.inputMode='numeric';
+        if(key==='telefono')input.type='tel';
+        label.append(input);
+        summary.append(label);
+        inputs[key]=input;
+      }
+      use.textContent='Guardar datos en mi cuenta';
+      use.onclick=async()=>{
+        if(auth.currentUser?.uid!==user.uid||!Object.values(inputs).every(input=>input.reportValidity()))return;
+        use.disabled=true;
+        try{
+          const payload=Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value.trim()]));
+          await futRequest(user,'save',payload);
+          window.opener.postMessage({type:'grafiplot:fut-saved'},futOrigin);
+          window.close();
+        }catch(error){status.textContent=error.message;use.disabled=false;}
+      };
+    }else{
+      status.textContent='Confirma los datos que quieres llevar al FUT.';
+      summary.textContent=Object.values(data).filter(Boolean).join(' · ');
+      use.textContent='Enviar mis datos al FUT';
+      use.onclick=()=>{
+        if(auth.currentUser?.uid!==user.uid)return;
+        window.opener.postMessage({type:'grafiplot:fut-profile',data},futOrigin);
+        window.close();
+      };
+    }
     summary.hidden=use.hidden=false;
-    use.onclick=()=>{
-      if(auth.currentUser?.uid!==user.uid)return;
-      window.opener.postMessage({type:'grafiplot:fut-profile',data},futOrigin);
-      window.close();
-    };
   });
   login.onsubmit=async event=>{
     event.preventDefault();
