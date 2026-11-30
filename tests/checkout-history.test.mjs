@@ -27,7 +27,7 @@ test('full WhatsApp text remains usable when canvas image generation fails',asyn
  f.document.querySelector('[data-option=consult]').click();
  for(let i=0;i<20;i++)await new Promise(resolve=>setTimeout(resolve,5));
  const url=new URL(f.document.getElementById('delivery-send-text').getAttribute('href'));const message=url.searchParams.get('text');
- assert.equal(url.pathname,'/51916133647');
+ assert.equal(url.pathname,'/51952628844');
  for(const part of ['Cliente de ejemplo','900000000','Calle de ejemplo 123','Frente al parque','Yape','3 × Papel A4','S/ 0.30'])assert.ok(message.includes(part),part);
  assert.equal(f.document.getElementById('delivery-receipt').hidden,false);
  assert.match(f.document.getElementById('delivery-feedback').textContent,/texto/);
