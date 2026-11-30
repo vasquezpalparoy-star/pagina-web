@@ -13,7 +13,7 @@ test('each real state selects exactly one illustrated stage and completes only p
   assert.equal(card.querySelector('[aria-current=step]').dataset.stage,status);
   assert.equal(card.querySelectorAll('.is-done').length,i);
   assert.equal(card.querySelectorAll('.gv-current-badge').length,1);
-  assert.match(card.querySelector('.gv-contact').href,/51916133647/);
+  assert.match(card.querySelector('.gv-contact').href,/51952628844/);
  }
 });
 test('unqueried, unconfirmed and canceled orders never imply a false current stage',()=>{
